@@ -1,0 +1,24 @@
+[package]
+name = "persistx"
+version = "0.1.2"
+edition = "2024"
+
+description = "Tiny async persistence helper: atomically store/load a single typed value using postcard + serde (cross-platform config paths)."
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/efexos/persistx"
+documentation = "https://docs.rs/persistx"
+keywords = ["persist", "storage", "state", "postcard", "serde"]
+categories = ["filesystem", "asynchronous", "encoding"]
+
+[lib]
+path = "source/lib.rs"
+
+[dependencies]
+postcard = { version = "1.2.0", features = ["alloc"] }
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation","Win32_Storage_FileSystem"] }
