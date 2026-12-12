@@ -28,7 +28,7 @@ Add `persistx` (along with `serde` and `tokio`) to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-persistx = "0.1.3"
+persistx = "0.1.4"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
