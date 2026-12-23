@@ -1,6 +1,6 @@
 [package]
 name = "persistx"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 
 description = "Tiny async persistence helper: atomically store/load a single typed value using postcard + serde (cross-platform config paths)."
@@ -17,8 +17,8 @@ path = "source/lib.rs"
 [dependencies]
 postcard = { version = "1.2.0", features = ["alloc"] }
 serde = { version = "1.0.230", features = ["derive"] }
-thiserror = "2.0.21"
-tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+thiserror = "2.0.23"
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation","Win32_Storage_FileSystem"] }
