@@ -4,44 +4,77 @@
 [![Docs.rs](https://docs.rs/persistx/badge.svg)](https://docs.rs/persistx)
 [![License](https://img.shields.io/crates/l/persistx.svg)](#license)
 
-Tiny async persistence helper for atomically storing and loading a single typed value.
+Tiny synchronous atomic persistence helper for storing and loading a single typed value or raw byte blob.
 
-`persistx` stores and loads a single value `T` on disk using
-[`postcard`](https://crates.io/crates/postcard) (compact binary encoding) and
-[`serde`](https://crates.io/crates/serde) over [`tokio`](https://crates.io/crates/tokio).
-Saves are written to a temporary file in the destination directory and atomically
-renamed/replaced into place to prevent partial writes.
+By default (`default = []`), `persistx` has **zero external dependencies**—built purely on the Rust standard library and direct OS interfaces. An optional `postcard` feature adds `serde` + `postcard` support when you want `#[derive(Serialize, Deserialize)]` ergonomics.
 
 ## Features
 
-- **Minimal typed handle**: Store and load a single value `T` via `Persist<T>`
+- **Zero-dependency core**: Built on `std::fs` and direct OS interfaces (`default = []`).
+- **Built-in binary codec & raw byte API**: Use `PersistCodec` (`Encoder` / `Decoder`) or `load_bytes` / `save_bytes` with no external crates.
+- **Optional `postcard` + `serde` feature**: Enable `features = ["postcard"]` for `load_postcard`, `load_postcard_required`, and `save_postcard`.
 - **Atomic writes**:
-  - Writes to `<file>.tmp.<pid>.<nanos>` in the destination directory, flushes, and best-effort syncs
-  - **Unix**: Sets `0o600` permissions (best-effort), calls `rename`, and best-effort syncs the parent directory
-  - **Windows**: Uses `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`
-- **Cross-platform config paths**: Resolves standard XDG / Unix / Windows config directories automatically
-- **Async I/O**: Built on `tokio::fs`
+  - Writes to `<file>.tmp.<pid>.<nanos>.<seq>` in the destination directory, flushes, and best-effort syncs
+  - **Unix**: Creates the temp file with `0o600` permissions, calls `std::fs::rename`, and best-effort syncs the parent directory
+  - **Windows**: Uses `MoveFileExW` (`MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`) directly via `kernel32.dll`
+- **Cross-platform config paths**: Resolves standard XDG / Unix / Windows config directories automatically, or accepts an explicit path via `Persist::from_path`.
 
 ## Installation
 
-Add `persistx` (along with `serde` and `tokio`) to your `Cargo.toml`:
+### Zero-dependency core
 
 ```toml
 [dependencies]
-persistx = "0.1.4"
-serde = { version = "1", features = ["derive"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+persistx = "1.0.0"
 ```
 
-Or run:
+### With optional `postcard` + `serde` support
 
-```sh
-cargo add persistx serde --features serde/derive tokio --features tokio/macros,tokio/rt-multi-thread
+```toml
+[dependencies]
+persistx = { version = "1.0.0", features = ["postcard"] }
+serde = { version = "1", features = ["derive"] }
 ```
 
 > **Note:** This crate uses Rust edition `2024`.
 
 ## Quick Start
+
+### Zero-dependency (`PersistCodec`)
+
+```rust
+use persistx::{CodecError, Decoder, Encoder, Persist, PersistCodec, PersistError};
+
+#[derive(Debug, Default)]
+struct State {
+    counter: u64,
+}
+
+impl PersistCodec for State {
+    fn encode(&self, encoder: &mut Encoder) {
+        encoder.write(&self.counter);
+    }
+
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, CodecError> {
+        Ok(Self {
+            counter: decoder.read()?,
+        })
+    }
+}
+
+fn main() -> Result<(), PersistError> {
+    let store = Persist::<State>::new("my_app", "state.bin");
+
+    // Returns State::default() if the file does not exist yet.
+    let mut state = store.load()?;
+    state.counter += 1;
+    store.save(&state)?;
+
+    Ok(())
+}
+```
+
+### With `features = ["postcard"]`
 
 ```rust
 use persistx::{Persist, PersistError};
@@ -52,14 +85,12 @@ struct State {
     counter: u64,
 }
 
-#[tokio::main]
-async fn main() -> Result<(), PersistError> {
+fn main() -> Result<(), PersistError> {
     let store = Persist::<State>::new("my_app", "state.pcard");
 
-    // Returns State::default() if the file does not exist yet.
-    let mut state = store.load().await?;
+    let mut state = store.load_postcard()?;
     state.counter += 1;
-    store.save(&state).await?;
+    store.save_postcard(&state)?;
 
     Ok(())
 }
@@ -67,21 +98,27 @@ async fn main() -> Result<(), PersistError> {
 
 ## API Overview
 
-`Persist::new`, `Persist::path`, and `Persist::exists` work for any `T`.
-`load`, `load_required`, and `save` require `T: Serialize + DeserializeOwned + Default`.
+`Persist::new`, `Persist::from_path`, `Persist::path`, `Persist::exists`, `load_bytes`, `load_bytes_required`, and `save_bytes` work for any `T`.
 
 | Method | Signature | Behavior |
 | :--- | :--- | :--- |
 | `Persist::new` | `(folder: &str, file: &str) -> Self` | Creates a handle targeting `<config_dir>/<folder>/<file>` |
+| `Persist::from_path` | `(path: impl Into<PathBuf>) -> Self` | Creates a handle targeting an explicit filesystem path |
 | `path` | `(&self) -> PathBuf` | Resolves the target file path without creating directories |
-| `exists` | `(&self) -> bool` *(async)* | Checks whether the target file exists via filesystem metadata |
-| `load` | `(&self) -> Result<T, PersistError>` *(async)* | Loads and decodes `T`, returning `T::default()` if the file is missing |
-| `load_required` | `(&self) -> Result<T, PersistError>` *(async)* | Loads and decodes `T`, returning `PersistError::Io` if the file is missing |
-| `save` | `(&self, value: &T) -> Result<(), PersistError>` *(async)* | Creates parent directories if missing and atomically writes `value` |
+| `exists` | `(&self) -> bool` | Checks whether the target file exists via filesystem metadata |
+| `load_bytes` | `(&self) -> Result<Option<Vec<u8>>, PersistError>` | Reads raw bytes, returning `Ok(None)` if missing |
+| `load_bytes_required` | `(&self) -> Result<Vec<u8>, PersistError>` | Reads raw bytes, returning `PersistError::Io` if missing |
+| `save_bytes` | `(&self, bytes: &[u8]) -> Result<(), PersistError>` | Creates parent directories if missing and atomically writes raw bytes |
+| `load` | `(&self) -> Result<T, PersistError>` | Loads and decodes `T` (`PersistCodec + Default`), returning `T::default()` if missing |
+| `load_required` | `(&self) -> Result<T, PersistError>` | Loads and decodes `T` (`PersistCodec`), failing if missing |
+| `save` | `(&self, value: &T) -> Result<(), PersistError>` | Encodes `T` (`PersistCodec`) and atomically writes it |
+| `load_postcard` *(feature `postcard`)* | `(&self) -> Result<T, PersistError>` | Loads and decodes `T` (`DeserializeOwned + Default`), returning `T::default()` if missing |
+| `load_postcard_required` *(feature `postcard`)* | `(&self) -> Result<T, PersistError>` | Loads and decodes `T` (`DeserializeOwned`), failing if missing |
+| `save_postcard` *(feature `postcard`)* | `(&self, value: &T) -> Result<(), PersistError>` | Serializes `T` (`Serialize`) with `postcard` and atomically writes it |
 
 ## Storage Path Resolution
 
-`Persist::path()` resolves the file location using the first available environment variable:
+For `Persist::new()`, `path()` resolves the file location using the first available environment variable:
 
 1. `XDG_CONFIG_HOME/<folder>/<file>`
 2. `HOME/.config/<folder>/<file>`
@@ -90,8 +127,8 @@ async fn main() -> Result<(), PersistError> {
 
 ## Atomicity, Concurrency & Security
 
-- **Concurrency**: If multiple writers call `save()` concurrently, the final rename wins ("last write wins"). `persistx` does not implement cross-process file locking.
-- **Security**: Data is stored unencrypted in `postcard` binary format. If confidentiality is required, encrypt the data before persisting it.
+- **Concurrency**: If multiple writers call `save()` / `save_bytes()` concurrently, the final rename wins ("last write wins"). `persistx` does not implement cross-process file locking.
+- **Security**: Data is stored unencrypted. If confidentiality is required, encrypt the data before persisting it.
 
 ## Error Handling
 
@@ -100,7 +137,8 @@ All fallible operations return `Result<_, PersistError>`:
 | Variant | Meaning |
 | :--- | :--- |
 | `PersistError::Io(std::io::Error)` | Filesystem I/O error (read, write, directory creation, rename/replace, or permissions) |
-| `PersistError::Postcard(postcard::Error)` | Binary serialization or deserialization error |
+| `PersistError::Codec(CodecError)` | Built-in binary codec error (`UnexpectedEof`, `TrailingBytes`, `InvalidUtf8`, `VarintOverflow`, etc.) |
+| `PersistError::Postcard(postcard::Error)` *(feature `postcard`)* | Binary serialization or deserialization error from `postcard` |
 
 ## License
 

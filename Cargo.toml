@@ -1,24 +1,26 @@
 [package]
 name = "persistx"
-version = "0.1.5"
+version = "1.0.0"
 edition = "2024"
 
-description = "Tiny async persistence helper: atomically store/load a single typed value using postcard + serde (cross-platform config paths)."
+description = "Zero-dependency synchronous atomic persistence helper with a built-in binary codec and optional postcard + serde support."
 license = "MIT OR Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/efexos/persistx"
 documentation = "https://docs.rs/persistx"
-keywords = ["persist", "storage", "state", "postcard", "serde"]
-categories = ["filesystem", "asynchronous", "encoding"]
+keywords = ["persist", "storage", "state", "atomic", "codec"]
+categories = ["filesystem", "encoding", "os"]
 
 [lib]
 path = "source/lib.rs"
 
-[dependencies]
-postcard = { version = "1.2.0", features = ["alloc"] }
-serde = { version = "1.0.230", features = ["derive"] }
-thiserror = "2.0.23"
-tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+[features]
+default = []
+postcard = ["dep:postcard", "dep:serde"]
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation","Win32_Storage_FileSystem"] }
+[dependencies]
+postcard = { version = "1.2.0", features = ["alloc"], optional = true }
+serde = { version = "1.0.230", optional = true }
+
+[dev-dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
